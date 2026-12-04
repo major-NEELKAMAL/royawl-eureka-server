@@ -41,46 +41,28 @@ pipeline {
           }
         }
 
-        stage('Docker Image Create') {
+        stage('Docker Build (on server)') {
+          // Jenkins (AWS) is arm64 and the server is x86_64; qemu emulation crashed before,
+          // so ship the jar + Dockerfile and build the image natively on the server.
           steps {
-            script {
-
-              sh "docker buildx build --platform linux/arm64 --load -t ${IMAGE_NAME} ."
-
-              sh "docker save ${IMAGE_NAME} -o ${IMAGE_TAR}"
+            sh "tar -czf ${IMAGE_TAR}.gz Dockerfile target/*.jar"
+            sshagent(credentials: ["${env.SSH_CRED_ID}"]) {
+              sh "ssh -o StrictHostKeyChecking=no ${SSH_USER}@${REMOTE_IP} 'mkdir -p ${DEPLOY_PATH}'"
+              sh "scp -o StrictHostKeyChecking=no ${IMAGE_TAR}.gz ${SSH_USER}@${REMOTE_IP}:${DEPLOY_PATH}/${IMAGE_TAR}.gz"
+              sh """
+              ssh -T -o StrictHostKeyChecking=no ${SSH_USER}@${REMOTE_IP} << EOF
+                  set -e
+                  rm -rf /home/ubuntu/build/${APP_NAME} && mkdir -p /home/ubuntu/build/${APP_NAME}
+                  tar -xzf ${DEPLOY_PATH}/${IMAGE_TAR}.gz -C /home/ubuntu/build/${APP_NAME}
+                  rm -f ${DEPLOY_PATH}/${IMAGE_TAR}.gz
+                  docker build -t ${IMAGE_NAME} /home/ubuntu/build/${APP_NAME}
+                  docker image prune -f
+EOF
+              """
             }
+            sh "rm -f ${IMAGE_TAR}.gz"
           }
         }
-
-         stage('Upload Docker Image') {
-          steps {
-             sshagent(credentials: ["${env.SSH_CRED_ID}"]) {
-              sh "scp -o StrictHostKeyChecking=no ${IMAGE_TAR} ${env.SSH_USER}@${REMOTE_IP}:${DEPLOY_PATH}/${IMAGE_TAR}"
-            }
-          }
-        }
-
-        
-
-        stage('Cleanup Docker & Local Artifacts') {
-          steps {
-            script {
-              try {
-
-                sh "docker rmi -f ${IMAGE_NAME}"
-
-
-                sh "docker container prune -f"
-                sh "docker image prune -f"
-                sh "docker builder prune -f"
-
-                sh "rm -f ${IMAGE_TAR}"
-              } catch (e) {
-                echo "Cleanup failed or nothing to clean, ignoring: ${e}"
-              }
-            }
-          }
-        }        
 
         stage('Execute Deployment') {
           steps {
@@ -90,8 +72,6 @@ pipeline {
             ]) {
             sh """
     ssh -T -o StrictHostKeyChecking=no ${SSH_USER}@${REMOTE_IP} << EOF
-        # Load the new image
-        docker load -i ${DEPLOY_PATH}/${IMAGE_TAR}
         
         # Stop and remove existing container if it exists
         docker rm -f ${APP_NAME} || true
@@ -112,8 +92,6 @@ pipeline {
             -e EUREKA_PASSWORD="${EUREKA_PASSWORD}" \\
             ${IMAGE_NAME}
             
-        # Cleanup the tar file to save space
-        rm ${DEPLOY_PATH}/${IMAGE_TAR}
 EOF
 """
             }
