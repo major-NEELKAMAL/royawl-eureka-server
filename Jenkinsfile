@@ -67,12 +67,14 @@ EOF
         stage('Execute Deployment') {
           steps {
             sshagent(credentials: ["${env.SSH_CRED_ID}"]) {
-            withCredentials([
-              usernamePassword(credentialsId: 'eureka-credentials', usernameVariable: 'EUREKA_USERNAME', passwordVariable: 'EUREKA_PASSWORD')
-            ]) {
             sh """
     ssh -T -o StrictHostKeyChecking=no ${SSH_USER}@${REMOTE_IP} << EOF
         
+        # Eureka login: root-only files in /etc/royawl/eureka on the server, put there
+        # by hand once (never in Jenkins). Bind-mounted as files - if one is missing,
+        # docker would create a directory in its place, so stop here.
+        sudo test -s /etc/royawl/eureka/EUREKA_USERNAME && sudo test -s /etc/royawl/eureka/EUREKA_PASSWORD || { echo "Missing /etc/royawl/eureka/EUREKA_*"; exit 1; }
+
         # Stop and remove existing container if it exists
         docker rm -f ${APP_NAME} || true
         
@@ -88,13 +90,12 @@ EOF
             -e SPRING_PROFILES_ACTIVE=prod \\
             -e SPRING_OUTPUT_ANSI_ENABLED=NEVER \\
             -e SERVER_PORT=8761 \\
-            -e EUREKA_USERNAME="${EUREKA_USERNAME}" \\
-            -e EUREKA_PASSWORD="${EUREKA_PASSWORD}" \\
+            -v /etc/royawl/eureka/EUREKA_USERNAME:/run/secrets/royawl/EUREKA_USERNAME:ro \\
+            -v /etc/royawl/eureka/EUREKA_PASSWORD:/run/secrets/royawl/EUREKA_PASSWORD:ro \\
             ${IMAGE_NAME}
             
 EOF
 """
-            }
             }
           }
         }
