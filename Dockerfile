@@ -9,9 +9,9 @@ ENV JAVA_OPTS="-Djava.library.path=/usr/lib/jni:/usr/lib/aarch64-linux-gnu:/usr/
 
 COPY target/*.jar royawl-eureka-server.jar
 
-# Eureka login: the server's root-only files /etc/royawl/eureka/EUREKA_USERNAME
-# and EUREKA_PASSWORD are bind-mounted read-only into /run/secrets/royawl/, and
-# Spring's config tree import turns them into the EUREKA_* properties - never
-# in the environment or on the command line.
+# Secrets: the server's root-only /etc/royawl/jasypt.key, bind-mounted read-only
+# as /run/secrets/royawl/jasypt.encryptor.password; Spring's config tree import
+# turns it into that property - never in the environment or on the command line.
+# It decrypts the ENC(...) values in the properties (the Eureka login among them).
 # Dynamically assign Port and Profile at runtime
 ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -Dlog4j2.configurationFile=${LOG4J2_CONFIG} -jar /royawl-eureka-server.jar --spring.config.import=configtree:/run/secrets/royawl/ --spring.profiles.active=${SPRING_PROFILES_ACTIVE} --server.port=${SERVER_PORT}"]
