@@ -70,10 +70,11 @@ EOF
             sh """
     ssh -T -o StrictHostKeyChecking=no ${SSH_USER}@${REMOTE_IP} << EOF
         
-        # Eureka login: root-only files in /etc/royawl/eureka on the server, put there
-        # by hand once (never in Jenkins). Bind-mounted as files - if one is missing,
-        # docker would create a directory in its place, so stop here.
-        sudo test -s /etc/royawl/eureka/EUREKA_USERNAME && sudo test -s /etc/royawl/eureka/EUREKA_PASSWORD || { echo "Missing /etc/royawl/eureka/EUREKA_*"; exit 1; }
+        # Jasypt master password: root-only /etc/royawl/jasypt.key on the server
+        # (never in Jenkins); it decrypts the ENC(...) values in the properties, the
+        # Eureka login among them. Bind-mounted as a file - if it's missing, docker
+        # would create a directory in its place, so stop here.
+        sudo test -s /etc/royawl/jasypt.key || { echo "Missing /etc/royawl/jasypt.key"; exit 1; }
 
         # Stop and remove existing container if it exists
         docker rm -f ${APP_NAME} || true
@@ -90,8 +91,7 @@ EOF
             -e SPRING_PROFILES_ACTIVE=prod \\
             -e SPRING_OUTPUT_ANSI_ENABLED=NEVER \\
             -e SERVER_PORT=8761 \\
-            -v /etc/royawl/eureka/EUREKA_USERNAME:/run/secrets/royawl/EUREKA_USERNAME:ro \\
-            -v /etc/royawl/eureka/EUREKA_PASSWORD:/run/secrets/royawl/EUREKA_PASSWORD:ro \\
+            -v /etc/royawl/jasypt.key:/run/secrets/royawl/jasypt.encryptor.password:ro \\
             ${IMAGE_NAME}
             
 EOF
